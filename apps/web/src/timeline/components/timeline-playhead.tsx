@@ -80,6 +80,9 @@ export function TimelinePlayhead({
 		event: React.KeyboardEvent<HTMLDivElement>,
 	) => {
 		if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+		// The global frame-step keybinding (capture phase) may have already
+		// handled this keypress; stepping again would move two frames.
+		if (event.defaultPrevented) return;
 
 		event.preventDefault();
 		const fps = editor.project.getActive().settings.fps;

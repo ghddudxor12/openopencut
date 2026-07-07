@@ -7,6 +7,7 @@ import { useRafLoop } from "@/hooks/use-raf-loop";
 import { useContainerSize } from "@/hooks/use-container-size";
 import { useFullscreen } from "@/hooks/use-fullscreen";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
+import { DEFAULT_FPS } from "@/fps/defaults";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { RootNode } from "@/services/renderer/nodes/root-node";
 import { buildScene } from "@/services/renderer/scene-builder";
@@ -69,7 +70,7 @@ export function PreviewPanel({
 }) {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const [container, setContainer] = useState<HTMLDivElement | null>(null);
-	const { toggleFullscreen } = useFullscreen({ containerRef });
+	const { isFullscreen, toggleFullscreen } = useFullscreen({ containerRef });
 	const handleContainerRef = useCallback((node: HTMLDivElement | null) => {
 		containerRef.current = node;
 		setContainer(node);
@@ -82,6 +83,7 @@ export function PreviewPanel({
 		>
 			<PreviewCanvas
 				container={container}
+				isFullscreen={isFullscreen}
 				onToggleFullscreen={toggleFullscreen}
 				overlayControls={overlayControls}
 				overlayInstances={overlayInstances}
@@ -98,7 +100,9 @@ function RenderTreeController() {
 		(e) => e.timeline.getPreviewTracks() ?? e.scenes.getActiveScene().tracks,
 	);
 	const mediaAssets = useEditor((e) => e.media.getAssets());
-	const activeProject = useEditor((e) => e.project.getActive());
+	// getActive() throws with no active project, which would crash the
+	// preview during project close/switch — the guard below handles null.
+	const activeProject = useEditor((e) => e.project.getActiveOrNull());
 
 	const { width, height } = usePreviewSize();
 
@@ -123,12 +127,14 @@ function RenderTreeController() {
 
 function PreviewCanvas({
 	container,
+	isFullscreen,
 	onToggleFullscreen,
 	overlayControls,
 	overlayInstances,
 	onOverlayVisibilityChange,
 }: {
 	container: HTMLElement | null;
+	isFullscreen: boolean;
 	onToggleFullscreen: () => void;
 	overlayControls: PreviewOverlayControl[];
 	overlayInstances: PreviewOverlayInstance[];
@@ -145,7 +151,8 @@ function PreviewCanvas({
 	const { width: nativeWidth, height: nativeHeight } = usePreviewSize();
 	const viewportSize = useContainerSize({ containerRef: viewportRef });
 	const editor = useEditor();
-	const activeProject = useEditor((e) => e.project.getActive());
+	// Null-safe read: the preview can render a frame mid project close/switch.
+	const activeProject = useEditor((e) => e.project.getActiveOrNull());
 	const renderTree = useEditor((e) => e.renderer.getRenderTree());
 	const viewport = usePreviewViewportState({
 		canvasHeight: nativeHeight,
@@ -156,13 +163,14 @@ function PreviewCanvas({
 	});
 	const { canPan, panByScreenDelta, scaleZoom } = viewport;
 
+	const projectFps = activeProject?.settings.fps ?? DEFAULT_FPS;
 	const renderer = useMemo(() => {
 		return new CanvasRenderer({
 			width: nativeWidth,
 			height: nativeHeight,
-			fps: activeProject.settings.fps,
+			fps: projectFps,
 		});
-	}, [nativeWidth, nativeHeight, activeProject.settings.fps]);
+	}, [nativeWidth, nativeHeight, projectFps]);
 
 	// Mount the compositor's output canvas directly into the preview. wgpu
 	// renders straight into this element, so there is no intermediate copy —
@@ -206,7 +214,15 @@ function PreviewCanvas({
 		lastFrameRef.current = frame;
 		renderer
 			.render({ node: renderTree, time: renderTime })
-			.then(() => {
+			.catch((error) => {
+				// The frame stays marked as rendered so a permanently failing
+				// asset doesn't retry every RAF tick; the next seek or scene
+				// change re-renders naturally.
+				console.error("Preview render failed:", error);
+			})
+			.finally(() => {
+				// Without this a single rejection would leave renderingRef stuck
+				// true and freeze the preview forever.
 				renderingRef.current = false;
 			});
 	}, [renderer, renderTree, editor.playback, editor.timeline]);
@@ -317,7 +333,7 @@ function PreviewCanvas({
 									width: viewport.sceneWidth,
 									height: viewport.sceneHeight,
 									background:
-										activeProject.settings.background.type === "blur"
+										activeProject?.settings.background.type === "blur"
 											? "transparent"
 											: activeProject?.settings.background.color,
 								}}
@@ -341,7 +357,10 @@ function PreviewCanvas({
 						/>
 					</ContextMenu>
 				</div>
-				<PreviewToolbar onToggleFullscreen={onToggleFullscreen} />
+				<PreviewToolbar
+					isFullscreen={isFullscreen}
+					onToggleFullscreen={onToggleFullscreen}
+				/>
 			</div>
 		</PreviewViewportProvider>
 	);

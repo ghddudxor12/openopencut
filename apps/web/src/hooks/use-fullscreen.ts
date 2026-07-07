@@ -19,10 +19,16 @@ export function useFullscreen({
 
 	const toggleFullscreen = useCallback(() => {
 		if (!containerRef.current) return;
+		// Both calls can reject (permission denial, unsupported element);
+		// an unhandled rejection here would be pure console noise.
 		if (document.fullscreenElement) {
-			document.exitFullscreen();
+			document.exitFullscreen().catch((error) => {
+				console.error("Failed to exit fullscreen:", error);
+			});
 		} else {
-			containerRef.current.requestFullscreen();
+			containerRef.current.requestFullscreen().catch((error) => {
+				console.error("Failed to enter fullscreen:", error);
+			});
 		}
 	}, [containerRef]);
 

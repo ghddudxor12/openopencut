@@ -11,6 +11,7 @@ export class SaveManager {
 	private hasPendingSave = false;
 	private saveTimer: ReturnType<typeof setTimeout> | null = null;
 	private unsubscribeHandlers: Array<() => void> = [];
+	private inflightSave: Promise<void> | null = null;
 
 	constructor({
 		editor,
@@ -47,6 +48,9 @@ export class SaveManager {
 
 	pause(): void {
 		this.isPaused = true;
+		// A queued save from the previous project must not fire while a new
+		// project is loading — it would persist the just-cleared scenes.
+		this.clearTimer();
 	}
 
 	resume(): void {
@@ -63,6 +67,10 @@ export class SaveManager {
 	}
 
 	async flush(): Promise<void> {
+		// Wait for an in-flight save first so we don't skip the final write.
+		if (this.inflightSave) {
+			await this.inflightSave.catch(() => {});
+		}
 		this.hasPendingSave = true;
 		await this.saveNow();
 	}
@@ -82,10 +90,11 @@ export class SaveManager {
 	}
 
 	private async saveNow(): Promise<void> {
+		if (this.isPaused) return;
 		if (this.isSaving) return;
 		if (!this.hasPendingSave) return;
 
-		const activeProject = this.editor.project.getActive();
+		const activeProject = this.editor.project.getActiveOrNull();
 		if (!activeProject) return;
 		if (this.editor.project.getIsLoading()) return;
 		if (this.editor.project.getMigrationState().isMigrating) return;
@@ -94,14 +103,26 @@ export class SaveManager {
 		this.hasPendingSave = false;
 		this.clearTimer();
 
-		try {
-			await this.editor.project.saveCurrentProject();
-		} finally {
-			this.isSaving = false;
-			if (this.hasPendingSave) {
-				this.queueSave();
+		let didFail = false;
+		const save = (async () => {
+			try {
+				await this.editor.project.saveCurrentProject();
+			} catch {
+				// saveCurrentProject already reported the failure; keep the dirty
+				// flag so the unload guard still warns and the next edit retries.
+				didFail = true;
+				this.hasPendingSave = true;
+			} finally {
+				this.isSaving = false;
+				this.inflightSave = null;
+				if (this.hasPendingSave && !didFail) {
+					this.queueSave();
+				}
 			}
-		}
+		})();
+
+		this.inflightSave = save;
+		await save;
 	}
 
 	private clearTimer(): void {

@@ -105,6 +105,14 @@ function SoundEffectsView() {
 		isLoading: isLoadingMore || isSearching,
 	});
 
+	// Stop the preview when it would otherwise keep playing with no visible
+	// controls (tab switch unmounts this view).
+	useEffect(() => {
+		return () => {
+			audioElement?.pause();
+		};
+	}, [audioElement]);
+
 	useEffect(() => {
 		loadSavedSounds();
 	}, [loadSavedSounds]);
@@ -330,6 +338,14 @@ function SavedSoundsView() {
 	useEffect(() => {
 		loadSavedSounds();
 	}, [loadSavedSounds]);
+
+	// Stop the preview when it would otherwise keep playing with no visible
+	// controls (tab switch unmounts this view).
+	useEffect(() => {
+		return () => {
+			audioElement?.pause();
+		};
+	}, [audioElement]);
 
 	const playSound = ({ sound }: { sound: SoundEffect }) => {
 		if (playingId === sound.id) {

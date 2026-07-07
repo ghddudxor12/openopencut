@@ -159,6 +159,17 @@ export async function processMediaAssets({
 					toast.error(`Couldn't process ${file.name}`, {
 						description: message,
 					});
+
+					// Don't import a clip we couldn't read at all — it would show
+					// up as a broken tile with no duration or thumbnail.
+					URL.revokeObjectURL(url);
+					completed += 1;
+					if (onProgress) {
+						onProgress({
+							progress: Math.round((completed / total) * 100),
+						});
+					}
+					continue;
 				}
 			} else if (fileType === "audio") {
 				duration = await getMediaDuration({ file });

@@ -81,7 +81,11 @@ export function useTimelinePlayhead({
 	}, [ctrl, editor.playback]);
 
 	useEdgeAutoScroll({
-		isActive: isScrubbing,
+		// Gate on this controller's own session, not just the global scrubbing
+		// flag: this hook is mounted twice (timeline + playhead), and the
+		// non-owning instance would otherwise auto-scroll using a stale mouse
+		// X of 0 and yank the viewport to the left edge.
+		isActive: isScrubbing && ctrl.isActive,
 		getMouseClientX: () => ctrl.getLastMouseClientX(),
 		rulerScrollRef,
 		tracksScrollRef,

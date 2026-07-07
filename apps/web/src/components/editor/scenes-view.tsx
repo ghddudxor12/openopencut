@@ -27,8 +27,8 @@ import { useEditor } from "@/editor/use-editor";
 
 export function ScenesView({ children }: { children: React.ReactNode }) {
 	const editor = useEditor();
-	const scenes = editor.scenes.getScenes();
-	const currentScene = editor.scenes.getActiveScene();
+	const scenes = useEditor((e) => e.scenes.getScenes());
+	const currentScene = useEditor((e) => e.scenes.getActiveSceneOrNull());
 	const [isSelectMode, setIsSelectMode] = useState(false);
 	const [selectedScenes, setSelectedScenes] = useState<Set<string>>(new Set());
 
@@ -42,6 +42,10 @@ export function ScenesView({ children }: { children: React.ReactNode }) {
 			await editor.scenes.switchToScene({ sceneId });
 		} catch (error) {
 			console.error("Failed to switch scene:", error);
+			toast.error("Failed to switch scene", {
+				description:
+					error instanceof Error ? error.message : "Please try again",
+			});
 		}
 	};
 
@@ -79,6 +83,10 @@ export function ScenesView({ children }: { children: React.ReactNode }) {
 				await editor.scenes.deleteScene({ sceneId });
 			} catch (error) {
 				console.error("Failed to delete scene:", error);
+				toast.error(`Failed to delete "${scene.name}"`, {
+					description:
+						error instanceof Error ? error.message : "Please try again",
+				});
 			}
 		}
 		setSelectedScenes(new Set());
@@ -124,7 +132,7 @@ export function ScenesView({ children }: { children: React.ReactNode }) {
 									<Button
 										className="rounded-md"
 										variant="destructive"
-										disabled={isMainSceneSelected}
+										disabled={isMainSceneSelected || selectedScenes.size === 0}
 										size="sm"
 									>
 										<Trash2 />

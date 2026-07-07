@@ -7,6 +7,7 @@ import type { KeyboardEvent, MouseEvent } from "react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import type { EditorCore } from "@/core";
+import { storageService } from "@/services/storage/service";
 import { MigrationDialog } from "@/project/components/migration-dialog";
 import { StoragePersistenceDialog } from "@/services/storage/components/storage-persistence-dialog";
 import { Button } from "@/components/ui/button";
@@ -93,6 +94,7 @@ export default function ProjectsPage() {
 
 	const isLoading = useEditor((e) => e.project.getIsLoading());
 	const isInitialized = useEditor((e) => e.project.getIsInitialized());
+	const loadError = useEditor((e) => e.project.getLoadError());
 	const projectsToDisplay = useEditor((e) =>
 		e.project.getFilteredAndSortedProjects({ searchQuery, sortOption }),
 	);
@@ -100,6 +102,12 @@ export default function ProjectsPage() {
 	useEffect(() => {
 		if (!editor.project.getIsInitialized()) {
 			editor.project.loadAllProjects();
+		}
+		if (!storageService.isFullySupported()) {
+			toast.warning(
+				"Your browser doesn't fully support local storage. Projects may not save reliably.",
+				{ id: "storage-support" },
+			);
 		}
 	}, [editor.project]);
 
@@ -113,6 +121,8 @@ export default function ProjectsPage() {
 			<main className="mx-auto px-4 pt-2 pb-6 flex flex-col gap-4">
 				{isLoading || !isInitialized ? (
 					<ProjectsSkeleton />
+				) : loadError && projectsToDisplay.length === 0 ? (
+					<LoadErrorState error={loadError} />
 				) : projectsToDisplay.length === 0 ? (
 					<EmptyState />
 				) : (
@@ -302,44 +312,25 @@ function ProjectsToolbar({ projectIds }: { projectIds: string[] }) {
 	);
 }
 
-function SearchBar({
-	className,
-	collapsed,
-}: {
-	className?: string;
-	collapsed?: boolean;
-}) {
+function SearchBar({ className }: { className?: string }) {
 	const { searchQuery, setSearchQuery } = useProjectsStore();
 
 	return (
-		<>
-			{collapsed ? (
-				<div className="block md:hidden">
-					<Button
-						size="icon"
-						variant="outline"
-						className="size-10.5 rounded-full"
-					>
-						<HugeiconsIcon icon={Search01Icon} />
-					</Button>
-				</div>
-			) : (
-				<div className={cn("relative", className)}>
-					<HugeiconsIcon
-						icon={Search01Icon}
-						className="text-muted-foreground pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2"
-						aria-hidden="true"
-					/>
-					<Input
-						placeholder="Search..."
-						value={searchQuery}
-						onChange={(event) => setSearchQuery({ query: event.target.value })}
-						size="lg"
-						className="pl-9"
-					/>
-				</div>
-			)}
-		</>
+		<div className={cn("relative", className)}>
+			<HugeiconsIcon
+				icon={Search01Icon}
+				className="text-muted-foreground pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2"
+				aria-hidden="true"
+			/>
+			<Input
+				placeholder="Search projects..."
+				aria-label="Search projects"
+				value={searchQuery}
+				onChange={(event) => setSearchQuery({ query: event.target.value })}
+				size="lg"
+				className="pl-9"
+			/>
+		</div>
 	);
 }
 
@@ -394,6 +385,7 @@ function ProjectActions() {
 	const editor = useEditor();
 	const { selectedProjectIds, clearSelectedProjects } = useProjectsStore();
 	const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+	const [isDuplicating, setIsDuplicating] = useState(false);
 
 	const savedProjects = editor.project.getSavedProjects();
 	const selectedProjectNames = savedProjects
@@ -401,8 +393,21 @@ function ProjectActions() {
 		.map((project) => project.name);
 
 	const handleDuplicate = async () => {
-		await duplicateProjects({ editor, ids: selectedProjectIds });
-		clearSelectedProjects();
+		if (isDuplicating) return;
+		setIsDuplicating(true);
+		try {
+			await duplicateProjects({ editor, ids: selectedProjectIds });
+			toast.success(
+				selectedProjectIds.length === 1
+					? "Project duplicated"
+					: `${selectedProjectIds.length} projects duplicated`,
+			);
+			clearSelectedProjects();
+		} catch {
+			// duplicateProjects already surfaced the failure.
+		} finally {
+			setIsDuplicating(false);
+		}
 	};
 
 	const handleDeleteClick = () => {
@@ -410,15 +415,22 @@ function ProjectActions() {
 	};
 
 	const handleDeleteConfirm = async () => {
-		await deleteProjects({ editor, ids: selectedProjectIds });
-		clearSelectedProjects();
-		setIsDeleteDialogOpen(false);
+		try {
+			await deleteProjects({ editor, ids: selectedProjectIds });
+			clearSelectedProjects();
+			setIsDeleteDialogOpen(false);
+		} catch {
+			// deleteProjects already surfaced the failure; keep the dialog open.
+		}
 	};
 
 	const actionHandlers: Record<string, () => void> = {
 		duplicate: handleDuplicate,
 		delete: handleDeleteClick,
 	};
+
+	const isActionDisabled = (actionId: string) =>
+		actionId === "duplicate" && isDuplicating;
 
 	return (
 		<>
@@ -431,6 +443,9 @@ function ProjectActions() {
 							variant={action.variant}
 							className="size-9"
 							onClick={actionHandlers[action.id]}
+							disabled={isActionDisabled(action.id)}
+							aria-label={`${action.label} selected projects`}
+							title={`${action.label} selected projects`}
 						>
 							<HugeiconsIcon icon={action.icon} />
 						</Button>
@@ -439,7 +454,12 @@ function ProjectActions() {
 
 				<DropdownMenu>
 					<DropdownMenuTrigger asChild className="sm:hidden">
-						<Button size="icon" variant="outline" className="size-9">
+						<Button
+							size="icon"
+							variant="outline"
+							className="size-9"
+							aria-label="Project actions"
+						>
 							<HugeiconsIcon icon={MoreHorizontalIcon} />
 						</Button>
 					</DropdownMenuTrigger>
@@ -449,6 +469,7 @@ function ProjectActions() {
 								key={action.id}
 								variant={action.id === "delete" ? "destructive" : undefined}
 								onClick={actionHandlers[action.id]}
+								disabled={isActionDisabled(action.id)}
 							>
 								<HugeiconsIcon icon={action.icon} />
 								{action.label}
@@ -504,25 +525,47 @@ function SortDropdown({ children }: { children: React.ReactNode }) {
 	);
 }
 
-function NewProjectButton() {
+function useCreateProject() {
 	const editor = useEditor();
 	const router = useRouter();
+	const [isCreating, setIsCreating] = useState(false);
 
-	const handleCreateProject = async () => {
-		const projectId = await editor.project.createNewProject({
-			name: "New project",
-		});
-		router.push(`/editor/${projectId}`);
+	const createProject = async () => {
+		if (isCreating) return;
+		setIsCreating(true);
+		try {
+			const projectId = await editor.project.createNewProject({
+				name: "New project",
+			});
+			router.push(`/editor/${projectId}`);
+		} catch (error) {
+			toast.error("Failed to create project", {
+				description:
+					error instanceof Error ? error.message : "Please try again",
+			});
+			setIsCreating(false);
+		}
 	};
+
+	return { createProject, isCreating };
+}
+
+function NewProjectButton() {
+	const { createProject, isCreating } = useCreateProject();
 
 	return (
 		<Button
 			size="lg"
 			className="flex px-5 md:px-6"
-			onClick={handleCreateProject}
+			onClick={createProject}
+			disabled={isCreating}
 		>
-			<span className="text-sm font-medium hidden md:block">New project</span>
-			<span className="text-sm font-medium block md:hidden">New</span>
+			<span className="text-sm font-medium hidden md:block">
+				{isCreating ? "Creating..." : "New project"}
+			</span>
+			<span className="text-sm font-medium block md:hidden">
+				{isCreating ? "Creating..." : "New"}
+			</span>
 		</Button>
 	);
 }
@@ -554,13 +597,25 @@ function ProjectItem({
 
 	const handleRename = () => setIsRenameDialogOpen(true);
 	const handleDuplicate = async () => {
-		await duplicateProjects({ editor, ids: [project.id] });
+		try {
+			await duplicateProjects({ editor, ids: [project.id] });
+			toast.success("Project duplicated");
+		} catch {
+			// duplicateProjects already surfaced the failure.
+		}
 	};
 	const handleDeleteClick = () => setIsDeleteDialogOpen(true);
 	const handleInfoClick = () => setIsInfoDialogOpen(true);
 	const handleDeleteConfirm = async () => {
-		await deleteProjects({ editor, ids: [project.id] });
-		setIsDeleteDialogOpen(false);
+		try {
+			await deleteProjects({ editor, ids: [project.id] });
+			// Drop the deleted project from the multi-select so the toolbar
+			// count doesn't keep a ghost entry.
+			setProjectSelected({ projectId: project.id, isSelected: false });
+			setIsDeleteDialogOpen(false);
+		} catch {
+			// deleteProjects already surfaced the failure; keep the dialog open.
+		}
 	};
 
 	const handleCheckboxChange = ({
@@ -584,7 +639,7 @@ function ProjectItem({
 					{project.thumbnail ? (
 						<Image
 							src={project.thumbnail}
-							alt="Project thumbnail"
+							alt={`${project.name} thumbnail`}
 							fill
 							className="object-cover"
 						/>
@@ -653,6 +708,7 @@ function ProjectItem({
 		>
 			<Checkbox
 				checked={isSelected}
+				aria-label={`Select ${project.name}`}
 				onMouseDown={(event) => event.preventDefault()}
 				onClick={(event) => {
 					handleCheckboxChange({
@@ -695,6 +751,7 @@ function ProjectItem({
 
 								<Checkbox
 									checked={isSelected}
+									aria-label={`Select ${project.name}`}
 									onMouseDown={(event) => event.preventDefault()}
 									onClick={(event) => {
 										handleCheckboxChange({
@@ -947,25 +1004,31 @@ function ProjectsSkeleton() {
 	);
 }
 
+function LoadErrorState({ error }: { error: string }) {
+	const editor = useEditor();
+
+	return (
+		<div className="flex flex-col items-center justify-center gap-5 py-16 text-center">
+			<div className="flex flex-col items-center gap-2">
+				<h3 className="text-lg font-medium">Couldn&apos;t load your projects</h3>
+				<p className="text-muted-foreground max-w-md">{error}</p>
+			</div>
+			<Button
+				variant="outline"
+				size="lg"
+				onClick={() => editor.project.loadAllProjects()}
+			>
+				Try again
+			</Button>
+		</div>
+	);
+}
+
 function EmptyState() {
 	const { searchQuery, setSearchQuery } = useProjectsStore();
-	const router = useRouter();
 	const editor = useEditor();
 	const savedProjects = editor.project.getSavedProjects();
-
-	const handleCreateProject = async () => {
-		try {
-			const projectId = await editor.project.createNewProject({
-				name: "New project",
-			});
-			router.push(`/editor/${projectId}`);
-		} catch (error) {
-			toast.error("Failed to create project", {
-				description:
-					error instanceof Error ? error.message : "Please try again",
-			});
-		}
-	};
+	const { createProject, isCreating } = useCreateProject();
 
 	if (savedProjects.length > 0) {
 		return (
@@ -1009,9 +1072,14 @@ function EmptyState() {
 					videos. All privately.
 				</p>
 			</div>
-			<Button size="lg" className="gap-2" onClick={handleCreateProject}>
+			<Button
+				size="lg"
+				className="gap-2"
+				onClick={createProject}
+				disabled={isCreating}
+			>
 				<HugeiconsIcon icon={PlusSignIcon} />
-				Create your first project
+				{isCreating ? "Creating..." : "Create your first project"}
 			</Button>
 		</div>
 	);

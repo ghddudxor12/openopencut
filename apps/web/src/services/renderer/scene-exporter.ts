@@ -78,6 +78,35 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 	}: {
 		rootNode: RootNode;
 	}): Promise<ArrayBuffer | null> {
+		const outputFormat =
+			this.format === "webm" ? new WebMOutputFormat() : new Mp4OutputFormat();
+
+		const output = new Output({
+			format: outputFormat,
+			target: new BufferTarget(),
+		});
+
+		try {
+			return await this.runExport({ rootNode, output });
+		} catch (error) {
+			// Release encoder resources on failure — a thrown error would
+			// otherwise leave the muxer and its encoders alive until GC.
+			try {
+				await output.cancel();
+			} catch {
+				// Already finalized or cancelled; nothing to release.
+			}
+			throw error;
+		}
+	}
+
+	private async runExport({
+		rootNode,
+		output,
+	}: {
+		rootNode: RootNode;
+		output: Output & { target: BufferTarget };
+	}): Promise<ArrayBuffer | null> {
 		const fps = this.renderer.fps;
 		const fpsFloat = frameRateToFloat(fps);
 		const exportTicksPerFrame = ticksPerFrame({ fps });
@@ -87,14 +116,6 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 		const frameCount = getExportFrameCount({
 			duration: rootNode.duration,
 			ticksPerFrame: exportTicksPerFrame,
-		});
-
-		const outputFormat =
-			this.format === "webm" ? new WebMOutputFormat() : new Mp4OutputFormat();
-
-		const output = new Output({
-			format: outputFormat,
-			target: new BufferTarget(),
 		});
 
 		const videoSource = new CanvasSource(this.renderer.getOutputCanvas(), {

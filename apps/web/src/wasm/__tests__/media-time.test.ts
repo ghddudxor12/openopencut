@@ -15,7 +15,7 @@ describe("media-time", () => {
 	test("converts between seconds and integer ticks", () => {
 		const time = mediaTimeFromSeconds({ seconds: 1.5 });
 
-		expect(time).toBe(180_000);
+		expect(time).toBe(mediaTime({ ticks: 180_000 }));
 		expect(mediaTimeToSeconds({ time })).toBe(1.5);
 		expect(TICKS_PER_SECOND).toBe(120_000);
 	});
@@ -29,8 +29,10 @@ describe("media-time", () => {
 				time: mediaTimeFromSeconds({ seconds: 1.26 }),
 				fps,
 			}),
-		).toBe(152_000);
-		expect(lastFrameMediaTime({ duration, fps })).toBe(1_196_000);
+		).toBe(mediaTime({ ticks: 152_000 }));
+		expect(lastFrameMediaTime({ duration, fps })).toBe(
+			mediaTime({ ticks: 1_196_000 }),
+		);
 		expect(
 			snapSeekMediaTime({
 				time: mediaTimeFromSeconds({ seconds: 10.01 }),

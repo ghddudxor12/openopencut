@@ -4,6 +4,32 @@ import { useEditor } from "@/editor/use-editor";
 import { useKeybindingsStore } from "@/actions/keybindings-store";
 import { isTypableDOMElement } from "@/utils/browser";
 
+const ACTIVATABLE_ROLES = new Set([
+	"button",
+	"link",
+	"menuitem",
+	"menuitemcheckbox",
+	"menuitemradio",
+	"option",
+	"tab",
+	"checkbox",
+	"radio",
+	"switch",
+]);
+
+function isActivatableControl(element: Element | null): boolean {
+	if (!(element instanceof HTMLElement)) return false;
+	if (
+		element instanceof HTMLButtonElement ||
+		element instanceof HTMLAnchorElement ||
+		element instanceof HTMLSelectElement
+	) {
+		return true;
+	}
+	const role = element.getAttribute("role");
+	return role !== null && ACTIVATABLE_ROLES.has(role);
+}
+
 /**
  * a composable that hooks to the caller component's
  * lifecycle and hooks to the keyboard events to fire
@@ -44,6 +70,15 @@ export function useKeybindingsListener() {
 			if (!boundAction) return;
 
 			if (isTextInput) return;
+
+			// Enter must activate a focused control (button, link, menu item),
+			// not hijack it into a global action — otherwise keyboard users
+			// can tab to a button and find Enter "does nothing".
+			// Space intentionally stays global: play/pause should work even
+			// with a control focused, as in other video editors.
+			if (normalizedKey === "enter" && isActivatableControl(activeElement)) {
+				return;
+			}
 			if (boundAction === "paste-copied") {
 				if (!editor.clipboard.hasEntry()) return;
 				ev.preventDefault();

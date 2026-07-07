@@ -106,6 +106,12 @@ export class ZoomController {
 	}
 
 	handleWheel(event: ReactWheelEvent): void {
+		// The timeline container's capture-phase wheel listener may have
+		// already applied this zoom; applying it again doubles the speed.
+		if (event.defaultPrevented) {
+			return;
+		}
+
 		const isZoomGesture = event.ctrlKey || event.metaKey;
 		const isHorizontalScrollGesture =
 			event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY);

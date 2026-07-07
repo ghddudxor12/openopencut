@@ -1,5 +1,6 @@
 import type { EditorCore } from "@/core";
 import type { RootNode } from "@/services/renderer/nodes/root-node";
+import { sanitizeFilename } from "@/export";
 import type { ExportOptions, ExportResult } from "@/export";
 import { CanvasRenderer } from "@/services/renderer/canvas-renderer";
 import { SceneExporter } from "@/services/renderer/scene-exporter";
@@ -122,9 +123,10 @@ export class RendererManager {
 			}
 
 			const timecode = formatTimecode({ time: renderTime, rate: fps })!.replace(/:/g, "-");
-			const safeName =
-				activeProject.metadata.name.replace(/[<>:"/\\|?*]/g, "-").trim() ||
-				"snapshot";
+			const safeName = sanitizeFilename({
+				name: activeProject.metadata.name,
+				fallback: "snapshot",
+			});
 			const filename = `${safeName}-${timecode}.png`;
 
 			return { success: true, blob, filename };
@@ -175,6 +177,12 @@ export class RendererManager {
 				});
 			}
 
+			// The audio mix above can take a while and is not interruptible;
+			// honor a cancel requested during it before rendering any frames.
+			if (onCancel?.()) {
+				return { success: false, cancelled: true };
+			}
+
 			const scene = buildScene({
 				tracks,
 				mediaAssets,
@@ -214,7 +222,9 @@ export class RendererManager {
 				const buffer = await exporter.export({ rootNode: scene });
 				clearInterval(cancelInterval);
 
-				if (cancelled) {
+				// Re-check directly: a cancel clicked within the last poll
+				// interval must not turn into a surprise download.
+				if (cancelled || onCancel?.()) {
 					return { success: false, cancelled: true };
 				}
 

@@ -10,6 +10,10 @@ interface CommandHistoryEntry {
 	selectionOverride?: EditorSelectionSnapshot;
 }
 
+// Commands hold full track snapshots; an unbounded history grows memory
+// without limit over a long editing session.
+const MAX_HISTORY_LENGTH = 200;
+
 export class CommandManager {
 	public isRippleEnabled = false;
 	private history: CommandHistoryEntry[] = [];
@@ -17,6 +21,13 @@ export class CommandManager {
 	private reactors: Array<() => void> = [];
 
 	constructor(private editor: EditorCore) {}
+
+	private pushHistory(entry: CommandHistoryEntry): void {
+		this.history.push(entry);
+		if (this.history.length > MAX_HISTORY_LENGTH) {
+			this.history.splice(0, this.history.length - MAX_HISTORY_LENGTH);
+		}
+	}
 
 	execute({ command }: { command: Command }): Command {
 		const beforeTracks = this.isRippleEnabled
@@ -27,7 +38,7 @@ export class CommandManager {
 		this.applyRippleIfEnabled({ beforeTracks });
 		const selectionOverride = this.applySelectionOverride(result);
 		this.runReactors();
-		this.history.push({
+		this.pushHistory({
 			command,
 			previousSelection,
 			selectionOverride,
@@ -37,7 +48,7 @@ export class CommandManager {
 	}
 
 	push({ command }: { command: Command }): void {
-		this.history.push({
+		this.pushHistory({
 			command,
 			previousSelection: this.getSelectionSnapshot(),
 		});
@@ -83,7 +94,7 @@ export class CommandManager {
 		const selectionOverride = this.applySelectionOverride(result);
 		this.runReactors();
 
-		this.history.push({
+		this.pushHistory({
 			command: entry.command,
 			previousSelection,
 			selectionOverride,

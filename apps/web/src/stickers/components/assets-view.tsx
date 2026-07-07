@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import type { CSSProperties } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { DraggableItem } from "@/components/editor/panels/assets/draggable-item";
 import { Button } from "@/components/ui/button";
@@ -53,6 +53,20 @@ export function StickersView() {
 		}
 	}, [browseContent, browseStickers, viewMode]);
 
+	// Debounce so each keystroke doesn't fire a provider request. Skip the
+	// mount run — the browse effect above already loads initial content.
+	const isFirstSearchRun = useRef(true);
+	useEffect(() => {
+		if (isFirstSearchRun.current) {
+			isFirstSearchRun.current = false;
+			return;
+		}
+		const timeoutId = setTimeout(() => {
+			void searchStickers({ query: searchQuery });
+		}, 300);
+		return () => clearTimeout(timeoutId);
+	}, [searchQuery, searchStickers]);
+
 	return (
 		<div className="flex h-full flex-col py-2">
 			<div className="px-2">
@@ -64,12 +78,10 @@ export function StickersView() {
 					value={searchQuery}
 					onChange={(e) => {
 						setSearchQuery({ query: e.target.value });
-						void searchStickers({ query: e.target.value });
 					}}
 					showClearIcon
 					onClear={() => {
 						setSearchQuery({ query: "" });
-						void searchStickers({ query: "" });
 					}}
 					className="w-full"
 					containerClassName="w-full"

@@ -85,6 +85,14 @@ interface AssetsPanelStore {
 	mediaSortBy: MediaSortKey;
 	mediaSortOrder: MediaSortOrder;
 	setMediaSort: (args: { key: MediaSortKey; order: MediaSortOrder }) => void;
+	// Kept in the store (not view-local state) so the query survives tab
+	// switches — inactive views unmount.
+	mediaSearchQuery: string;
+	setMediaSearchQuery: (query: string) => void;
+
+	/* Effects */
+	effectsSearchQuery: string;
+	setEffectsSearchQuery: (query: string) => void;
 }
 
 export const useAssetsPanelStore = create<AssetsPanelStore>()(
@@ -102,6 +110,10 @@ export const useAssetsPanelStore = create<AssetsPanelStore>()(
 			mediaSortOrder: "asc",
 			setMediaSort: ({ key, order }) =>
 				set({ mediaSortBy: key, mediaSortOrder: order }),
+			mediaSearchQuery: "",
+			setMediaSearchQuery: (query) => set({ mediaSearchQuery: query }),
+			effectsSearchQuery: "",
+			setEffectsSearchQuery: (query) => set({ effectsSearchQuery: query }),
 		}),
 		{
 			name: "assets-panel",

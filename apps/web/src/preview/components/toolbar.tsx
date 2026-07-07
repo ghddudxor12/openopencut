@@ -8,8 +8,11 @@ import { EditableTimecode } from "@/components/editable-timecode";
 import { Button } from "@/components/ui/button";
 import {
 	FullScreenIcon,
+	Minimize01Icon,
 	PauseIcon,
 	PlayIcon,
+	VolumeHighIcon,
+	VolumeOffIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Separator } from "@/components/ui/separator";
@@ -25,8 +28,10 @@ import { usePreviewViewport } from "./preview-viewport";
 import type { MediaTime } from "@/wasm";
 
 export function PreviewToolbar({
+	isFullscreen = false,
 	onToggleFullscreen,
 }: {
+	isFullscreen?: boolean;
 	onToggleFullscreen: () => void;
 }) {
 	return (
@@ -36,6 +41,7 @@ export function PreviewToolbar({
 			<div className="justify-self-end flex items-center gap-2.5">
 				<ZoomSelect />
 				<Separator orientation="vertical" className="h-4" />
+				<MuteButton />
 				{/* v0.4.0 */}
 				{/* <GridPopover>
 					<Button
@@ -51,21 +57,44 @@ export function PreviewToolbar({
 				</GridPopover> */}
 				<Button
 					variant="text"
-					aria-label="Toggle fullscreen preview"
-					title="Toggle fullscreen preview"
+					aria-label={
+						isFullscreen ? "Exit fullscreen preview" : "Fullscreen preview"
+					}
+					title={
+						isFullscreen ? "Exit fullscreen preview" : "Fullscreen preview"
+					}
 					onClick={onToggleFullscreen}
 				>
-					<HugeiconsIcon icon={FullScreenIcon} />
+					<HugeiconsIcon
+						icon={isFullscreen ? Minimize01Icon : FullScreenIcon}
+					/>
 				</Button>
 			</div>
 		</div>
 	);
 }
 
+function MuteButton() {
+	const editor = useEditor();
+	const isMuted = useEditor((e) => e.playback.isMuted());
+
+	return (
+		<Button
+			variant="text"
+			aria-label={isMuted ? "Unmute preview" : "Mute preview"}
+			title={isMuted ? "Unmute preview" : "Mute preview"}
+			onClick={() => editor.playback.toggleMute()}
+		>
+			<HugeiconsIcon icon={isMuted ? VolumeOffIcon : VolumeHighIcon} />
+		</Button>
+	);
+}
+
 function TimecodeDisplay() {
 	const editor = useEditor();
 	const totalDuration = useEditor((e) => e.timeline.getTotalDuration());
-	const fps = useEditor((e) => e.project.getActive().settings.fps);
+	// Null-safe: the toolbar can render a frame mid project close/switch.
+	const fps = useEditor((e) => e.project.getActiveOrNull()?.settings.fps);
 	const [currentTime, setCurrentTime] = useState<MediaTime>(() =>
 		editor.playback.getCurrentTime(),
 	);
@@ -78,6 +107,8 @@ function TimecodeDisplay() {
 			unsubscribeSeek();
 		};
 	}, [editor.playback]);
+
+	if (!fps) return null;
 
 	return (
 		<div className="flex items-center">

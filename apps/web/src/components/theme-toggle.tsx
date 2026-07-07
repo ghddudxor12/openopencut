@@ -3,7 +3,7 @@
 import { Button } from "./ui/button";
 import { useTheme } from "next-themes";
 import { cn } from "@/utils/ui";
-import { Sun03Icon } from "@hugeicons/core-free-icons";
+import { Moon02Icon, Sun03Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 
 interface ThemeToggleProps {
@@ -17,23 +17,29 @@ export function ThemeToggle({
 	iconClassName,
 	onToggle,
 }: ThemeToggleProps) {
-	const { theme, setTheme } = useTheme();
+	const { resolvedTheme, setTheme } = useTheme();
 
 	return (
 		<Button
 			size="icon"
 			variant="ghost"
 			className={cn("size-8", className)}
+			title="Toggle theme"
 			onClick={(e) => {
-				setTheme(theme === "dark" ? "light" : "dark");
+				setTheme(resolvedTheme === "dark" ? "light" : "dark");
 				onToggle?.(e);
 			}}
 		>
+			{/* Both icons render so the swap is pure CSS and safe to hydrate. */}
 			<HugeiconsIcon
 				icon={Sun03Icon}
-				className={cn("!size-[1.1rem]", iconClassName)}
+				className={cn("!size-[1.1rem] dark:hidden", iconClassName)}
 			/>
-			<span className="sr-only">{theme === "dark" ? "Light" : "Dark"}</span>
+			<HugeiconsIcon
+				icon={Moon02Icon}
+				className={cn("!size-[1.1rem] hidden dark:block", iconClassName)}
+			/>
+			<span className="sr-only">Toggle theme</span>
 		</Button>
 	);
 }

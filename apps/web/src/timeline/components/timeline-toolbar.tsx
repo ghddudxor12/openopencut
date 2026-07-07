@@ -176,7 +176,12 @@ function ToolbarLeftSection() {
 
 				<ToolbarButton
 					icon={<HugeiconsIcon icon={Copy01Icon} />}
-					tooltip="Duplicate element"
+					tooltip={
+						selectedElements.length > 0
+							? "Duplicate element"
+							: "Duplicate element (select an element first)"
+					}
+					disabled={selectedElements.length === 0}
 					onClick={({ event }) =>
 						handleAction({ action: "duplicate-selected", event })
 					}
@@ -184,7 +189,12 @@ function ToolbarLeftSection() {
 
 				<ToolbarButton
 					icon={<HugeiconsIcon icon={Delete02Icon} />}
-					tooltip="Delete element"
+					tooltip={
+						selectedElements.length > 0
+							? "Delete element"
+							: "Delete element (select an element first)"
+					}
+					disabled={selectedElements.length === 0}
 					onClick={({ event }) =>
 						handleAction({ action: "delete-selected", event })
 					}
@@ -238,8 +248,7 @@ function ToolbarLeftSection() {
 }
 
 function SceneSelector() {
-	const editor = useEditor();
-	const currentScene = editor.scenes.getActiveScene();
+	const currentScene = useEditor((e) => e.scenes.getActiveSceneOrNull());
 
 	return (
 		<div>

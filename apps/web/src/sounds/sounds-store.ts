@@ -223,7 +223,14 @@ export const useSoundsStore = create<SoundsStore>((set, get) => ({
 
 			const arrayBuffer = await response.arrayBuffer();
 			const audioContext = new AudioContext();
-			const buffer = await audioContext.decodeAudioData(arrayBuffer);
+			let buffer: AudioBuffer;
+			try {
+				buffer = await audioContext.decodeAudioData(arrayBuffer);
+			} finally {
+				// Browsers cap live AudioContexts (~6); leaking one per added
+				// sound makes adding sounds fail after a handful of uses.
+				void audioContext.close().catch(() => {});
+			}
 
 			const element = buildLibraryAudioElement({
 				sourceUrl: audioUrl,

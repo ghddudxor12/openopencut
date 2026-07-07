@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { TransitionTopIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -18,6 +19,7 @@ import {
 	getExportMimeType,
 	getExportFileExtension,
 	downloadBuffer,
+	sanitizeFilename,
 } from "@/export";
 import { Check, Copy, Download, RotateCcw } from "lucide-react";
 import {
@@ -121,6 +123,7 @@ export function ExportButton() {
 						"flex items-center gap-1.5 rounded-md bg-[#38BDF8] px-[0.12rem] py-[0.12rem] text-white",
 						hasProject ? "cursor-pointer" : "cursor-not-allowed opacity-50",
 					)}
+					title={hasProject ? "Export project" : "Open a project to export"}
 					onClick={hasProject ? () => setIsExportPopoverOpen(true) : undefined}
 					disabled={!hasProject}
 					onKeyDown={(event) => {
@@ -192,7 +195,9 @@ function ExportPopover({
 				})
 			: 0;
 	const canExport = !!activeProject && timelineDuration > 0;
-	const exportProgressPercent = Math.round(progress * 100);
+	// Floor instead of round so the UI never claims 100% while frames are
+	// still rendering.
+	const exportProgressPercent = Math.floor(progress * 100);
 	const exportStatusLabel =
 		progress <= 0.05 ? "Preparing export" : "Rendering video";
 
@@ -214,9 +219,13 @@ function ExportPopover({
 		}
 
 		if (result.success && result.buffer) {
+			const safeName = sanitizeFilename({
+				name: activeProject.metadata.name,
+				fallback: "export",
+			});
 			downloadBuffer({
 				buffer: result.buffer,
-				filename: `${activeProject.metadata.name}${getExportFileExtension({ format })}`,
+				filename: `${safeName}${getExportFileExtension({ format })}`,
 				mimeType: getExportMimeType({ format }),
 			});
 
@@ -419,9 +428,13 @@ function ExportError({
 	const [copied, setCopied] = useState(false);
 
 	const handleCopy = async () => {
-		await navigator.clipboard.writeText(error);
-		setCopied(true);
-		setTimeout(() => setCopied(false), 1000);
+		try {
+			await navigator.clipboard.writeText(error);
+			setCopied(true);
+			setTimeout(() => setCopied(false), 1000);
+		} catch {
+			toast.error("Failed to copy to clipboard");
+		}
 	};
 
 	return (

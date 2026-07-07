@@ -63,7 +63,9 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 export function MediaView() {
 	const editor = useEditor();
 	const mediaFiles = useEditor((e) => e.media.getAssets());
-	const activeProject = useEditor((e) => e.project.getActive());
+	// getActive() throws when no project is active, which would crash this
+	// panel during project close/switch — the null guards below handle it.
+	const activeProject = useEditor((e) => e.project.getActiveOrNull());
 
 	const {
 		mediaViewMode,
@@ -73,11 +75,12 @@ export function MediaView() {
 		mediaSortBy,
 		mediaSortOrder,
 		setMediaSort,
+		mediaSearchQuery,
+		setMediaSearchQuery,
 	} = useAssetsPanelStore();
 
 	const [isProcessing, setIsProcessing] = useState(false);
 	const [progress, setProgress] = useState(0);
-	const [mediaSearchQuery, setMediaSearchQuery] = useState("");
 
 	const processFiles = async ({ files }: { files: File[] }) => {
 		if (!files || files.length === 0) return;
@@ -97,15 +100,21 @@ export function MediaView() {
 						onProgress: (progress: { progress: number }) =>
 							setProgress(progress.progress),
 					});
+					// Count only assets that actually persisted — addMediaAsset
+					// returns null when storage fails.
+					const uploadedNames: string[] = [];
 					for (const asset of processedAssets) {
-						await editor.media.addMediaAsset({
+						const createdAsset = await editor.media.addMediaAsset({
 							projectId: activeProject.metadata.id,
 							asset,
 						});
+						if (createdAsset) {
+							uploadedNames.push(createdAsset.name);
+						}
 					}
 					return {
-						uploadedCount: processedAssets.length,
-						assetNames: processedAssets.map((asset) => asset.name),
+						uploadedCount: uploadedNames.length,
+						assetNames: uploadedNames,
 					};
 				},
 			});
@@ -529,10 +538,19 @@ function MediaPreview({
 	const shouldShowDurationBadge = variant === "grid";
 
 	if (item.type === "image") {
+		if (!item.url) {
+			return (
+				<MediaTypePlaceholder
+					icon={Image02Icon}
+					label={item.name}
+					variant="muted"
+				/>
+			);
+		}
 		return (
 			<div className="relative flex size-full items-center justify-center bg-muted">
 				<Image
-					src={item.url ?? ""}
+					src={item.url}
 					alt={item.name}
 					fill
 					sizes={variant === "compact" ? "32px" : "160px"}

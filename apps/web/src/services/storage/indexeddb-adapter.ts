@@ -4,6 +4,7 @@ export class IndexedDBAdapter<T> implements StorageAdapter<T> {
 	private dbName: string;
 	private storeName: string;
 	private version: number;
+	private dbPromise: Promise<IDBDatabase> | null = null;
 
 	constructor({
 		dbName,
@@ -20,11 +21,30 @@ export class IndexedDBAdapter<T> implements StorageAdapter<T> {
 	}
 
 	private async getDB(): Promise<IDBDatabase> {
-		return new Promise((resolve, reject) => {
+		// Reuse one connection per adapter — opening a new connection for
+		// every read/write leaks connections under frequent autosaves.
+		if (this.dbPromise) return this.dbPromise;
+
+		this.dbPromise = new Promise((resolve, reject) => {
 			const request = indexedDB.open(this.dbName, this.version);
 
-			request.onerror = () => reject(request.error);
-			request.onsuccess = () => resolve(request.result);
+			request.onerror = () => {
+				this.dbPromise = null;
+				reject(request.error);
+			};
+			request.onsuccess = () => {
+				const db = request.result;
+				// Drop the cached connection if the browser closes it (e.g.
+				// another tab upgrades the schema) so the next call reopens.
+				db.onclose = () => {
+					this.dbPromise = null;
+				};
+				db.onversionchange = () => {
+					db.close();
+					this.dbPromise = null;
+				};
+				resolve(db);
+			};
 
 			request.onupgradeneeded = (event) => {
 				const db = (event.target as IDBOpenDBRequest).result;
@@ -32,6 +52,25 @@ export class IndexedDBAdapter<T> implements StorageAdapter<T> {
 					db.createObjectStore(this.storeName, { keyPath: "id" });
 				}
 			};
+		});
+
+		return this.dbPromise;
+	}
+
+	// Writes only become durable at transaction commit; resolving on the
+	// request's success would report success for data that a commit-time
+	// quota/abort error then throws away.
+	private awaitWriteTransaction({
+		transaction,
+	}: {
+		transaction: IDBTransaction;
+	}): Promise<void> {
+		return new Promise((resolve, reject) => {
+			transaction.oncomplete = () => resolve();
+			transaction.onabort = () =>
+				reject(transaction.error ?? new Error("Transaction aborted"));
+			transaction.onerror = () =>
+				reject(transaction.error ?? new Error("Transaction failed"));
 		});
 	}
 
@@ -57,24 +96,20 @@ export class IndexedDBAdapter<T> implements StorageAdapter<T> {
 		const db = await this.getDB();
 		const transaction = db.transaction([this.storeName], "readwrite");
 		const store = transaction.objectStore(this.storeName);
+		const done = this.awaitWriteTransaction({ transaction });
 
-		return new Promise((resolve, reject) => {
-			const request = store.put({ id: key, ...value });
-			request.onerror = () => reject(request.error);
-			request.onsuccess = () => resolve();
-		});
+		store.put({ id: key, ...value });
+		return done;
 	}
 
 	async remove(key: string): Promise<void> {
 		const db = await this.getDB();
 		const transaction = db.transaction([this.storeName], "readwrite");
 		const store = transaction.objectStore(this.storeName);
+		const done = this.awaitWriteTransaction({ transaction });
 
-		return new Promise((resolve, reject) => {
-			const request = store.delete(key);
-			request.onerror = () => reject(request.error);
-			request.onsuccess = () => resolve();
-		});
+		store.delete(key);
+		return done;
 	}
 
 	async list(): Promise<string[]> {
@@ -105,12 +140,10 @@ export class IndexedDBAdapter<T> implements StorageAdapter<T> {
 		const db = await this.getDB();
 		const transaction = db.transaction([this.storeName], "readwrite");
 		const store = transaction.objectStore(this.storeName);
+		const done = this.awaitWriteTransaction({ transaction });
 
-		return new Promise((resolve, reject) => {
-			const request = store.clear();
-			request.onerror = () => reject(request.error);
-			request.onsuccess = () => resolve();
-		});
+		store.clear();
+		return done;
 	}
 }
 

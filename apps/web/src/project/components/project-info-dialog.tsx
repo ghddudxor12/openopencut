@@ -10,6 +10,9 @@ import type { TProjectMetadata } from "@/project/types";
 import { formatDate } from "@/utils/date";
 import { formatTimecode, mediaTimeToSeconds } from "opencut-wasm";
 import { Button } from "@/components/ui/button";
+import { Check, Copy } from "lucide-react";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
 
 function InfoRow({
 	label,
@@ -35,6 +38,23 @@ export function ProjectInfoDialog({
 	onOpenChange: (open: boolean) => void;
 	project: TProjectMetadata;
 }) {
+	const [hasCopiedId, setHasCopiedId] = useState(false);
+
+	useEffect(() => {
+		if (!hasCopiedId) return;
+		const timeoutId = setTimeout(() => setHasCopiedId(false), 1500);
+		return () => clearTimeout(timeoutId);
+	}, [hasCopiedId]);
+
+	const handleCopyId = async () => {
+		try {
+			await navigator.clipboard.writeText(project.id);
+			setHasCopiedId(true);
+		} catch {
+			toast.error("Failed to copy project ID");
+		}
+	};
+
 	const durationSeconds = mediaTimeToSeconds({ time: project.duration });
 	const durationFormatted =
 		project.duration > 0
@@ -63,16 +83,29 @@ export function ProjectInfoDialog({
 					<InfoRow
 						label="Project ID"
 						value={
-							<code className="text-xs bg-muted px-1.5 py-0.5 rounded">
-								{project.id.slice(0, 8)}
-							</code>
+							<span className="flex items-center gap-1">
+								<code className="text-xs bg-muted px-1.5 py-0.5 rounded">
+									{project.id.slice(0, 8)}
+								</code>
+								<Button
+									variant="ghost"
+									size="icon"
+									className="size-6"
+									onClick={handleCopyId}
+									aria-label="Copy project ID"
+									title="Copy project ID"
+								>
+									{hasCopiedId ? (
+										<Check className="size-3.5" />
+									) : (
+										<Copy className="size-3.5" />
+									)}
+								</Button>
+							</span>
 						}
 					/>
 				</DialogBody>
 				<DialogFooter>
-					<Button variant="outline" onClick={() => onOpenChange(false)}>
-						Close
-					</Button>
 					<Button onClick={() => onOpenChange(false)}>Done</Button>
 				</DialogFooter>
 			</DialogContent>

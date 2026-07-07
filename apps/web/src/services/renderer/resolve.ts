@@ -50,6 +50,24 @@ type ResolveContext = {
 	time: number;
 };
 
+// Resolution runs per frame; warn once per asset instead of flooding the
+// console at RAF rate when an asset keeps failing.
+const warnedResolveFailures = new Set<string>();
+
+function warnResolveFailureOnce({
+	key,
+	message,
+	error,
+}: {
+	key: string;
+	message: string;
+	error: unknown;
+}): void {
+	if (warnedResolveFailures.has(key)) return;
+	warnedResolveFailures.add(key);
+	console.warn(`${message}:`, error);
+}
+
 export async function resolveRenderTree({
 	node,
 	renderer,
@@ -202,11 +220,23 @@ async function resolveVideoNode({
 			clipTime,
 			retime: node.params.retime,
 		});
-	const frame = await videoCache.getFrameAt({
-		mediaId: node.params.mediaId,
-		file: node.params.file,
-		time: mediaTimeToSeconds({ time: roundMediaTime({ time: sourceTimeTicks }) }),
-	});
+	let frame: Awaited<ReturnType<typeof videoCache.getFrameAt>>;
+	try {
+		frame = await videoCache.getFrameAt({
+			mediaId: node.params.mediaId,
+			file: node.params.file,
+			time: mediaTimeToSeconds({ time: roundMediaTime({ time: sourceTimeTicks }) }),
+		});
+	} catch (error) {
+		// An undecodable clip must not reject the whole render — skip it so
+		// the rest of the scene still draws.
+		warnResolveFailureOnce({
+			key: `video:${node.params.mediaId}`,
+			message: "Failed to decode video frame",
+			error,
+		});
+		return null;
+	}
 	if (!frame) {
 		return null;
 	}
@@ -236,10 +266,22 @@ async function resolveImageNode({
 	node: ImageNode;
 	context: ResolveContext;
 }): Promise<ResolvedVisualSourceNodeState | null> {
-	const source = await loadImageSource({
-		url: node.params.url,
-		maxSourceSize: node.params.maxSourceSize,
-	});
+	let source: Awaited<ReturnType<typeof loadImageSource>>;
+	try {
+		source = await loadImageSource({
+			url: node.params.url,
+			maxSourceSize: node.params.maxSourceSize,
+		});
+	} catch (error) {
+		// A broken image must not reject the whole render — skip it so the
+		// rest of the scene still draws.
+		warnResolveFailureOnce({
+			key: `image:${node.params.url}`,
+			message: "Failed to load image",
+			error,
+		});
+		return null;
+	}
 	const visualState = resolveVisualState({
 		params: node.params,
 		context,
@@ -265,7 +307,18 @@ async function resolveStickerNode({
 	node: StickerNode;
 	context: ResolveContext;
 }): Promise<ResolvedVisualSourceNodeState | null> {
-	const source = await loadStickerSource({ stickerId: node.params.stickerId });
+	let source: Awaited<ReturnType<typeof loadStickerSource>>;
+	try {
+		source = await loadStickerSource({ stickerId: node.params.stickerId });
+	} catch (error) {
+		// A missing sticker must not reject the whole render.
+		warnResolveFailureOnce({
+			key: `sticker:${node.params.stickerId}`,
+			message: "Failed to load sticker",
+			error,
+		});
+		return null;
+	}
 	const sourceWidth = node.params.intrinsicWidth ?? source.width;
 	const sourceHeight = node.params.intrinsicHeight ?? source.height;
 	const visualState = resolveVisualState({

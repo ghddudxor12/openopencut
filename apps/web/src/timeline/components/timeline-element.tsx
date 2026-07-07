@@ -65,6 +65,8 @@ import {
 	ScissorIcon,
 	Delete02Icon,
 	Copy01Icon,
+	Link02Icon,
+	Unlink02Icon,
 	ViewIcon,
 	ViewOffSlashIcon,
 	VolumeHighIcon,
@@ -450,7 +452,7 @@ export function TimelineElement({
 							icon={
 								<HugeiconsIcon
 									icon={
-										isElementSourceAudioSeparated ? ScissorIcon : ScissorIcon
+										isElementSourceAudioSeparated ? Unlink02Icon : Link02Icon
 									}
 								/>
 							}

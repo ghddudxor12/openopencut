@@ -10,6 +10,9 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
+import { useEffect, useState } from "react";
+
+const CONFIRM_TEXT = "DELETE";
 
 export function DeleteProjectDialog({
 	isOpen,
@@ -25,15 +28,23 @@ export function DeleteProjectDialog({
 	const count = projectNames.length;
 	const isSingle = count === 1;
 	const singleName = isSingle ? projectNames[0] : null;
+	const [confirmText, setConfirmText] = useState("");
+	const isConfirmed = confirmText.trim().toUpperCase() === CONFIRM_TEXT;
+
+	useEffect(() => {
+		if (isOpen) {
+			setConfirmText("");
+		}
+	}, [isOpen]);
+
+	const handleConfirm = () => {
+		if (!isConfirmed) return;
+		onConfirm();
+	};
 
 	return (
 		<Dialog open={isOpen} onOpenChange={onOpenChange}>
-			<DialogContent
-				onOpenAutoFocus={(event) => {
-					event.preventDefault();
-					event.stopPropagation();
-				}}
-			>
+			<DialogContent>
 				<DialogHeader>
 					<DialogTitle>
 						{singleName ? (
@@ -65,14 +76,27 @@ export function DeleteProjectDialog({
 						</AlertDescription>
 					</Alert>
 					<div className="flex flex-col gap-3">
-						<Label className="text-xs font-semibold text-slate-500">
-							Type &quot;DELETE&quot; to confirm
+						<Label
+							className="text-xs font-semibold text-muted-foreground"
+							htmlFor="delete-project-confirm"
+						>
+							Type &quot;{CONFIRM_TEXT}&quot; to confirm
 						</Label>
 						<Input
+							id="delete-project-confirm"
 							type="text"
-							placeholder="DELETE"
+							placeholder={CONFIRM_TEXT}
 							size="lg"
 							variant="destructive"
+							value={confirmText}
+							onChange={(event) => setConfirmText(event.target.value)}
+							onKeyDown={(event) => {
+								if (event.key === "Enter") {
+									event.preventDefault();
+									handleConfirm();
+								}
+							}}
+							autoComplete="off"
 						/>
 					</div>
 				</DialogBody>
@@ -80,8 +104,12 @@ export function DeleteProjectDialog({
 					<Button variant="outline" onClick={() => onOpenChange(false)}>
 						Cancel
 					</Button>
-					<Button variant="destructive" onClick={onConfirm}>
-						Delete project
+					<Button
+						variant="destructive"
+						onClick={handleConfirm}
+						disabled={!isConfirmed}
+					>
+						{isSingle ? "Delete project" : `Delete ${count} projects`}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

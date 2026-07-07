@@ -26,6 +26,7 @@ export function ShortcutsDialog({
 }) {
 	const [recordingShortcut, setRecordingShortcut] =
 		useState<KeyboardShortcut | null>(null);
+	const [isConfirmingReset, setIsConfirmingReset] = useState(false);
 
 	const {
 		updateKeybinding,
@@ -41,6 +42,10 @@ export function ShortcutsDialog({
 	const { shortcuts } = useKeyboardShortcutsHelp();
 
 	const categories = Array.from(new Set(shortcuts.map((s) => s.category)));
+
+	useEffect(() => {
+		if (!isOpen) setIsConfirmingReset(false);
+	}, [isOpen]);
 
 	useEffect(() => {
 		if (!isRecording || !recordingShortcut) return;
@@ -139,9 +144,36 @@ export function ShortcutsDialog({
 					</div>
 				</DialogBody>
 				<DialogFooter>
-					<Button variant="destructive" onClick={resetToDefaults}>
-						Reset to default
-					</Button>
+					{isConfirmingReset ? (
+						<>
+							<span className="text-muted-foreground self-center text-sm">
+								Reset all custom shortcuts?
+							</span>
+							<Button
+								variant="outline"
+								onClick={() => setIsConfirmingReset(false)}
+							>
+								Cancel
+							</Button>
+							<Button
+								variant="destructive"
+								onClick={() => {
+									resetToDefaults();
+									setIsConfirmingReset(false);
+									toast.success("Shortcuts reset to defaults");
+								}}
+							>
+								Confirm reset
+							</Button>
+						</>
+					) : (
+						<Button
+							variant="destructive"
+							onClick={() => setIsConfirmingReset(true)}
+						>
+							Reset to default
+						</Button>
+					)}
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>

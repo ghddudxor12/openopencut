@@ -11,8 +11,7 @@ import { useEditor } from "@/editor/use-editor";
 import { Loader2 } from "lucide-react";
 
 export function MigrationDialog() {
-	const editor = useEditor();
-	const migrationState = editor.project.getMigrationState();
+	const migrationState = useEditor((e) => e.project.getMigrationState());
 
 	if (!migrationState.isMigrating) return null;
 
@@ -27,6 +26,7 @@ export function MigrationDialog() {
 		<Dialog open={true}>
 			<DialogContent
 				className="sm:max-w-md"
+				hideClose
 				onPointerDownOutside={(event) => event.preventDefault()}
 				onEscapeKeyDown={(event) => event.preventDefault()}
 			>

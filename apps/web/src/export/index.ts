@@ -49,6 +49,17 @@ export function getExportFileExtension({
 	return `.${format}`;
 }
 
+export function sanitizeFilename({
+	name,
+	fallback,
+}: {
+	name: string;
+	fallback: string;
+}): string {
+	const safeName = name.replace(/[<>:"/\\|?*]/g, "-").trim();
+	return safeName || fallback;
+}
+
 export function downloadBuffer({
 	buffer,
 	filename,

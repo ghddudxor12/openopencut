@@ -181,7 +181,9 @@ function getFitScale({
 		viewportHeight <= 0 ||
 		viewportWidth <= 0
 	) {
-		return 1;
+		// Not measured yet — scale to zero (hidden) instead of flashing the
+		// canvas at native size for a frame; consumers guard fitScale > 0.
+		return 0;
 	}
 
 	return Math.min(viewportWidth / canvasWidth, viewportHeight / canvasHeight);

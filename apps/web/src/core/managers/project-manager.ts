@@ -57,6 +57,8 @@ export class ProjectManager {
 		result: null,
 	};
 	private exportCancelRequested = false;
+	private hasNotifiedSaveError = false;
+	private loadError: string | null = null;
 
 	constructor(private editor: EditorCore) {}
 
@@ -76,7 +78,14 @@ export class ProjectManager {
 			});
 		})();
 
-		await this.storageMigrationPromise;
+		try {
+			await this.storageMigrationPromise;
+		} catch (error) {
+			// Drop the poisoned promise so a later load can retry migrations
+			// instead of failing for the rest of the session.
+			this.storageMigrationPromise = null;
+			throw error;
+		}
 	}
 
 	async createNewProject({ name }: { name: string }): Promise<string> {
@@ -132,11 +141,12 @@ export class ProjectManager {
 		}
 
 		this.editor.save.pause();
-		await this.ensureStorageMigrations();
-		this.editor.media.clearAllAssets();
-		this.editor.scenes.clearScenes();
 
 		try {
+			await this.ensureStorageMigrations();
+			this.editor.media.clearAllAssets();
+			this.editor.scenes.clearScenes();
+
 			const result = await storageService.loadProject({ id });
 			if (!result) {
 				throw new Error(`Project with id ${id} not found`);
@@ -204,8 +214,21 @@ export class ProjectManager {
 			await storageService.saveProject({ project: updatedProject });
 			this.active = updatedProject;
 			this.updateMetadata(updatedProject);
+			this.hasNotifiedSaveError = false;
 		} catch (error) {
 			console.error("Failed to save project:", error);
+			// Autosave retries every debounce tick; only surface the first failure
+			// so the user learns their edits are at risk without being spammed.
+			if (!this.hasNotifiedSaveError) {
+				this.hasNotifiedSaveError = true;
+				toast.error("Failed to save project", {
+					description:
+						error instanceof Error
+							? error.message
+							: "Your latest changes may not be saved.",
+				});
+			}
+			throw error;
 		}
 	}
 
@@ -251,6 +274,7 @@ export class ProjectManager {
 			this.isLoading = true;
 			this.notify();
 		}
+		this.loadError = null;
 
 		try {
 			await this.ensureStorageMigrations();
@@ -260,6 +284,8 @@ export class ProjectManager {
 				this.notify();
 			} catch (error) {
 				console.error("Failed to load projects:", error);
+				this.loadError =
+					error instanceof Error ? error.message : "Failed to load projects";
 			} finally {
 				this.isLoading = false;
 				this.isInitialized = true;
@@ -267,10 +293,16 @@ export class ProjectManager {
 			}
 		} catch (error) {
 			console.error("Failed to run migrations:", error);
+			this.loadError =
+				error instanceof Error ? error.message : "Failed to load projects";
 			this.isLoading = false;
 			this.isInitialized = true;
 			this.notify();
 		}
+	}
+
+	getLoadError(): string | null {
+		return this.loadError;
 	}
 
 	async deleteProjects({ ids }: { ids: string[] }): Promise<void> {
@@ -304,6 +336,16 @@ export class ProjectManager {
 			this.notify();
 		} catch (error) {
 			console.error("Failed to delete projects:", error);
+			toast.error(
+				uniqueIds.length === 1
+					? "Failed to delete project"
+					: "Failed to delete projects",
+				{
+					description:
+						error instanceof Error ? error.message : "Please try again",
+				},
+			);
+			throw error;
 		}
 	}
 
@@ -323,18 +365,26 @@ export class ProjectManager {
 		name: string;
 	}): Promise<void> {
 		try {
-			const result = await storageService.loadProject({ id });
-			if (!result) {
-				toast.error("Project not found", {
-					description: "Please try again",
-				});
-				return;
+			// Base the rename on the in-memory project when it is active so we
+			// don't clobber unsaved edits with the stale on-disk snapshot.
+			let baseProject: TProject | null =
+				this.active?.metadata.id === id ? this.active : null;
+
+			if (!baseProject) {
+				const result = await storageService.loadProject({ id });
+				if (!result) {
+					toast.error("Project not found", {
+						description: "Please try again",
+					});
+					return;
+				}
+				baseProject = result.project;
 			}
 
 			const updatedProject: TProject = {
-				...result.project,
+				...baseProject,
 				metadata: {
-					...result.project.metadata,
+					...baseProject.metadata,
 					name,
 					updatedAt: new Date(),
 				},
@@ -363,9 +413,9 @@ export class ProjectManager {
 
 		try {
 			const getDuplicateBaseName = ({ name }: { name: string }) => {
-				const match = name.match(/^\((\d+)\)\s+(.+)$/);
-				const number = match ? Number.parseInt(match[1], 10) : null;
-				const baseName = match ? match[2] : name;
+				const match = name.match(/^(.+?)\s+\((\d+)\)$/);
+				const number = match ? Number.parseInt(match[2], 10) : null;
+				const baseName = match ? match[1] : name;
 				return { baseName, number };
 			};
 
@@ -432,7 +482,7 @@ export class ProjectManager {
 					metadata: {
 						...project.metadata,
 						id: newProjectId,
-						name: `(${nextNumber}) ${baseName}`,
+						name: `${baseName} (${nextNumber})`,
 						createdAt: new Date(),
 						updatedAt: new Date(),
 					},
@@ -560,19 +610,33 @@ export class ProjectManager {
 			"asc" | "desc",
 		];
 
-		const sortedProjects = [...filteredProjects].sort((a, b) => {
-			const aValue = a[key];
-			const bValue = b[key];
-
-			if (order === "asc") {
-				if (aValue < bValue) return -1;
-				if (aValue > bValue) return 1;
-				return 0;
+		const compare = ({
+			a,
+			b,
+		}: {
+			a: TProjectMetadata;
+			b: TProjectMetadata;
+		}): number => {
+			if (key === "name") {
+				return a.name.localeCompare(b.name, undefined, {
+					sensitivity: "base",
+					numeric: true,
+				});
 			}
-			if (aValue > bValue) return -1;
-			if (aValue < bValue) return 1;
+
+			// Projects saved before durations were tracked may miss the field.
+			const aRaw = a[key];
+			const bRaw = b[key];
+			const aValue = aRaw instanceof Date ? aRaw.getTime() : (aRaw ?? 0);
+			const bValue = bRaw instanceof Date ? bRaw.getTime() : (bRaw ?? 0);
+			if (aValue < bValue) return -1;
+			if (aValue > bValue) return 1;
 			return 0;
-		});
+		};
+
+		const sortedProjects = [...filteredProjects].sort((a, b) =>
+			order === "asc" ? compare({ a, b }) : compare({ a: b, b: a }),
+		);
 
 		return sortedProjects;
 	}

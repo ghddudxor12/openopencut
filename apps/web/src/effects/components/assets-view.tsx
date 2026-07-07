@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { useEffect, useMemo, useRef, useCallback } from "react";
 import { PanelView } from "@/components/editor/panels/assets/views/base-panel";
+import { useAssetsPanelStore } from "@/components/editor/panels/assets/assets-panel-store";
 import { DraggableItem } from "@/components/editor/panels/assets/draggable-item";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +14,9 @@ import type { EffectDefinition } from "@/effects/types";
 
 export function EffectsView() {
 	const effects = effectsRegistry.getAll();
-	const [searchQuery, setSearchQuery] = useState("");
+	// Store-backed so the query survives tab switches (this view unmounts).
+	const searchQuery = useAssetsPanelStore((s) => s.effectsSearchQuery);
+	const setSearchQuery = useAssetsPanelStore((s) => s.setEffectsSearchQuery);
 	const normalizedQuery = searchQuery.trim().toLowerCase();
 	const filteredEffects = useMemo(() => {
 		if (!normalizedQuery) {

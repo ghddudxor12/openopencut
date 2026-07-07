@@ -8,7 +8,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Label } from "@/components/ui/label";
 
 export function RenameProjectDialog({
@@ -23,30 +23,39 @@ export function RenameProjectDialog({
 	projectName: string;
 }) {
 	const [name, setName] = useState(projectName);
+	const trimmedName = name.trim();
+	const canConfirm = trimmedName.length > 0;
 
-	const handleOpenChange = (open: boolean) => {
-		if (open) {
+	// The dialog is controlled from outside via the isOpen prop, so Radix never
+	// calls onOpenChange for programmatic opens — sync the input here instead.
+	useEffect(() => {
+		if (isOpen) {
 			setName(projectName);
 		}
-		onOpenChange(open);
+	}, [isOpen, projectName]);
+
+	const handleConfirm = () => {
+		if (!canConfirm) return;
+		onConfirm(trimmedName);
 	};
 
 	return (
-		<Dialog open={isOpen} onOpenChange={handleOpenChange}>
+		<Dialog open={isOpen} onOpenChange={onOpenChange}>
 			<DialogContent>
 				<DialogHeader>
 					<DialogTitle>Rename project</DialogTitle>
 				</DialogHeader>
 
 				<DialogBody className="gap-3">
-					<Label>New name</Label>
+					<Label htmlFor="rename-project-name">New name</Label>
 					<Input
+						id="rename-project-name"
 						value={name}
 						onChange={(e) => setName(e.target.value)}
 						onKeyDown={(e) => {
 							if (e.key === "Enter") {
 								e.preventDefault();
-								onConfirm(name);
+								handleConfirm();
 							}
 						}}
 						placeholder="Enter a new name"
@@ -64,7 +73,9 @@ export function RenameProjectDialog({
 					>
 						Cancel
 					</Button>
-					<Button onClick={() => onConfirm(name)}>Rename</Button>
+					<Button onClick={handleConfirm} disabled={!canConfirm}>
+						Rename
+					</Button>
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>

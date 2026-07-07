@@ -64,6 +64,14 @@ export function loadImageSource({
 		return { source: image, width: naturalWidth, height: naturalHeight };
 	})();
 
+	// Evict failed loads so a transient error (revoked object URL, network
+	// hiccup) doesn't poison the cache and break this image forever.
+	promise.catch(() => {
+		if (imageSourceCache.get(cacheKey) === promise) {
+			imageSourceCache.delete(cacheKey);
+		}
+	});
+
 	imageSourceCache.set(cacheKey, promise);
 	return promise;
 }

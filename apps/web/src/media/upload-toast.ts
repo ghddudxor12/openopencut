@@ -17,6 +17,13 @@ function waitForNextPaint(): Promise<void> {
 	});
 }
 
+class NoAssetsUploadedError extends Error {
+	constructor() {
+		super("No media assets were uploaded");
+		this.name = "NoAssetsUploadedError";
+	}
+}
+
 export async function showMediaUploadToast<T extends MediaUploadToastResult>({
 	filesCount,
 	promise,
@@ -27,7 +34,13 @@ export async function showMediaUploadToast<T extends MediaUploadToastResult>({
 	const run = typeof promise === "function" ? promise : () => promise;
 	const toastPromise = toast.promise(async () => {
 		await waitForNextPaint();
-		return run();
+		const result = await run();
+		// All files failed or were unsupported — that's a failure, not a
+		// green success toast.
+		if (result.uploadedCount === 0) {
+			throw new NoAssetsUploadedError();
+		}
+		return result;
 	}, {
 		loading: `Uploading ${getAssetLabel({ count: filesCount })}...`,
 		success: ({ uploadedCount, assetNames }) => {
@@ -38,13 +51,12 @@ export async function showMediaUploadToast<T extends MediaUploadToastResult>({
 					: "1 media asset has been uploaded";
 			}
 
-			if (uploadedCount > 1) {
-				return `${uploadedCount} media assets have been uploaded`;
-			}
-
-			return "No media assets were uploaded";
+			return `${uploadedCount} media assets have been uploaded`;
 		},
-		error: `Failed to upload ${getAssetLabel({ count: filesCount })}`,
+		error: (error: unknown) =>
+			error instanceof NoAssetsUploadedError
+				? error.message
+				: `Failed to upload ${getAssetLabel({ count: filesCount })}`,
 	});
 
 	return toastPromise.unwrap();

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { useTimelineStore } from "@/timeline/timeline-store";
 import { useActionHandler } from "@/actions/use-action-handler";
 import { useEditor } from "@/editor/use-editor";
@@ -230,7 +231,22 @@ export function useEditorActions() {
 							time: currentTime,
 						});
 
-			if (elementsToSplit.length === 0) return;
+			// Splitting silently doing nothing reads as a broken button — tell
+			// the user why (playhead not over a clip).
+			const canSplitAny = editor.timeline
+				.getElementsWithTracks({ elements: elementsToSplit })
+				.some(
+					({ element }) =>
+						currentTime > element.startTime &&
+						currentTime < element.startTime + element.duration,
+				);
+
+			if (!canSplitAny) {
+				toast.warning("Move the playhead over a clip to split it", {
+					id: "split-noop",
+				});
+				return;
+			}
 
 			editor.timeline.splitElements({
 				elements: elementsToSplit,

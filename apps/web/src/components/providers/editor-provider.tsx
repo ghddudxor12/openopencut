@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { EditorCore } from "@/core";
 import { useEditor } from "@/editor/use-editor";
 import { useKeybindingsListener } from "@/actions/use-keybindings";
@@ -30,6 +32,12 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 	useEffect(() => {
 		setLoadingProject(isLoading);
 	}, [isLoading, setLoadingProject]);
+
+	const [loadAttempt, setLoadAttempt] = useState(0);
+	const retryLoad = useCallback(() => {
+		setError(null);
+		setLoadAttempt((attempt) => attempt + 1);
+	}, []);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -85,13 +93,24 @@ export function EditorProvider({ projectId, children }: EditorProviderProps) {
 		return () => {
 			cancelled = true;
 		};
-	}, [projectId, router]);
+	}, [projectId, router, loadAttempt]);
 
 	if (error) {
 		return (
 			<div className="bg-background flex h-screen w-screen items-center justify-center">
 				<div className="flex flex-col items-center gap-4">
-					<p className="text-destructive text-sm">{error}</p>
+					<div className="flex flex-col items-center gap-2 text-center">
+						<p className="text-foreground text-base font-medium">
+							Failed to load project
+						</p>
+						<p className="text-destructive max-w-md text-sm">{error}</p>
+					</div>
+					<div className="flex items-center gap-3">
+						<Button onClick={retryLoad}>Try again</Button>
+						<Button variant="outline" asChild>
+							<Link href="/projects">Back to projects</Link>
+						</Button>
+					</div>
 				</div>
 			</div>
 		);

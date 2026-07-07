@@ -54,7 +54,7 @@ export function EditableTimecode({
 		enterPressedRef.current = false;
 	};
 
-	const applyEdit = () => {
+	const applyEdit = ({ discardOnError = false } = {}) => {
 		const parsedTime = parseMediaTimecode({
 			timeCode: inputValue,
 			format,
@@ -62,6 +62,12 @@ export function EditableTimecode({
 		});
 
 		if (parsedTime == null) {
+			if (discardOnError) {
+				// Focus is gone — leaving the field stuck in an error state
+				// with no way to fix it is worse than dropping the edit.
+				cancelEditing();
+				return;
+			}
 			setHasError(true);
 			return;
 		}
@@ -97,7 +103,7 @@ export function EditableTimecode({
 
 	const handleBlur = () => {
 		if (!enterPressedRef.current && isEditing) {
-			applyEdit();
+			applyEdit({ discardOnError: true });
 		}
 	};
 

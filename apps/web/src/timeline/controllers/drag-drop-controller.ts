@@ -107,7 +107,9 @@ function getTargetElementTypesForDrag({
 	dragData: TimelineDragData;
 }): string[] | undefined {
 	if (dragData.type === "effect") return dragData.targetElementTypes;
-	if (dragData.type === "media") return dragData.targetElementTypes;
+	// Media intentionally has no element target: replace-media-on-drop is not
+	// implemented yet, and highlighting a target that then silently does
+	// nothing reads as a broken drop. Re-enable when replace lands.
 	return undefined;
 }
 

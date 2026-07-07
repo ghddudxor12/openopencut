@@ -21,7 +21,12 @@ import { DEFAULT_LOGO_URL } from "@/site/brand";
 import { SOCIAL_LINKS } from "@/site/social";
 import { toast } from "sonner";
 import { useEditor } from "@/editor/use-editor";
-import { CommandIcon, Logout05Icon } from "@hugeicons/core-free-icons";
+import {
+	CommandIcon,
+	Delete02Icon,
+	Edit03Icon,
+	Logout05Icon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ShortcutsDialog } from "@/actions/components/shortcuts-dialog";
 import { CommandPaletteDialog } from "@/actions/components/command-palette-dialog";
@@ -74,7 +79,6 @@ function ProjectDropdown() {
 
 		try {
 			await editor.project.prepareExit();
-			editor.project.closeProject();
 		} catch (error) {
 			console.error("Failed to prepare project exit:", error);
 		} finally {
@@ -84,24 +88,19 @@ function ProjectDropdown() {
 	};
 
 	const handleSaveProjectName = async (newName: string) => {
-		if (
-			activeProject &&
-			newName.trim() &&
-			newName !== activeProject.metadata.name
-		) {
-			try {
-				await editor.project.renameProject({
-					id: activeProject.metadata.id,
-					name: newName.trim(),
-				});
-			} catch (error) {
-				toast.error("Failed to rename project", {
-					description:
-						error instanceof Error ? error.message : "Please try again",
-				});
-			} finally {
-				setOpenDialog(null);
-			}
+		setOpenDialog(null);
+		if (!activeProject || newName === activeProject.metadata.name) return;
+
+		try {
+			await editor.project.renameProject({
+				id: activeProject.metadata.id,
+				name: newName,
+			});
+		} catch (error) {
+			toast.error("Failed to rename project", {
+				description:
+					error instanceof Error ? error.message : "Please try again",
+			});
 		}
 	};
 
@@ -111,14 +110,11 @@ function ProjectDropdown() {
 				await editor.project.deleteProjects({
 					ids: [activeProject.metadata.id],
 				});
-				router.push("/projects");
-			} catch (error) {
-				toast.error("Failed to delete project", {
-					description:
-						error instanceof Error ? error.message : "Please try again",
-				});
-			} finally {
 				setOpenDialog(null);
+				router.push("/projects");
+			} catch {
+				// deleteProjects already surfaced the failure; keep the dialog
+				// open so the user can retry or cancel.
 			}
 		}
 	};
@@ -147,10 +143,27 @@ function ProjectDropdown() {
 					</DropdownMenuItem>
 
 					<DropdownMenuItem
+						onClick={() => setOpenDialog("rename")}
+						icon={<HugeiconsIcon icon={Edit03Icon} />}
+					>
+						Rename project
+					</DropdownMenuItem>
+
+					<DropdownMenuItem
 						onClick={() => setOpenDialog("shortcuts")}
 						icon={<HugeiconsIcon icon={CommandIcon} />}
 					>
 						Shortcuts
+					</DropdownMenuItem>
+
+					<DropdownMenuSeparator />
+
+					<DropdownMenuItem
+						variant="destructive"
+						onClick={() => setOpenDialog("delete")}
+						icon={<HugeiconsIcon icon={Delete02Icon} />}
+					>
+						Delete project
 					</DropdownMenuItem>
 
 					<DropdownMenuSeparator />
@@ -247,6 +260,9 @@ function EditableProjectName() {
 
 	return (
 		<input
+			// Uncontrolled input: remount when the name changes elsewhere
+			// (e.g. via the rename dialog) so it never shows a stale name.
+			key={projectName}
 			ref={inputRef}
 			type="text"
 			defaultValue={projectName}
@@ -255,6 +271,8 @@ function EditableProjectName() {
 			onBlur={saveEdit}
 			onKeyDown={handleKeyDown}
 			style={{ fieldSizing: "content" }}
+			aria-label="Project name"
+			title="Click to rename"
 			className={cn(
 				"text-[0.9rem] h-8 px-2 py-1 rounded-sm bg-transparent outline-none cursor-pointer hover:bg-accent hover:text-accent-foreground",
 				isEditing && "ring-1 ring-ring cursor-text hover:bg-transparent",
